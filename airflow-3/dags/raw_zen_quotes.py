@@ -28,83 +28,95 @@ def selected_quotes(context: dict) -> dict:
 
     raw_zen_quotes = context["ti"].xcom_pull(
         dag_id="raw_zen_quotes",
-        task_ids=["raw_zen_quotes"],
+        task_ids="raw_zen_quotes",
         key="return_value",
         include_prior_dates=True,
     ) 
 
-    quotes_character_counts = [
-        int(quote["c"] for quote in raw_zen_quotes)
-    ]
+    # character_counts = [quote for quote in raw_zen_quotes] 
+    # quotes_character_counts = [int(nodes[i]["c"]) for i, nodes in enumerate(character_counts) ]
+    
+    raw_zen_quotes = raw_zen_quotes[0]
+    
+    print(raw_zen_quotes)
+    quotes_character_counts = [int(q["c"]) for i, q in enumerate(raw_zen_quotes)]
+
+    
     median = np.median(quotes_character_counts)
+
+    print(f"Median character count: {median}")
+
 
     median_quotes = min(
         raw_zen_quotes, 
-        key=lambda quote: abs(int(quote["c"]) - median),
+        key=lambda quote: abs(int(quote["c"]) - median)
 
     )
-    raw_zen_quotes.pop(raw_zen_quotes.index(median_quotes))
-    
-    short_quote = [ quote for quote in raw_zen_quotes if int(quote["c"]) < median] [0]
 
-    long_quote = [ quote for quote in raw_zen_quotes if int(quote["c"]) > median] [0]
+
+    print(f"Median quote index: {median_quotes}")
+    raw_zen_quotes.remove(median_quotes)
+
+    short_quote = next((quote for quote in raw_zen_quotes if int(quote["c"]) < median), None)
+
+    long_quote = next((quote for quote in raw_zen_quotes if int(quote["c"]) > median), None)
 
     return {
         "median_quote": median_quotes,
         "short_quote": short_quote,
         "long_quote": long_quote,
     }
-    
-# OBJECT_STORAGE_SYSTEM = os.getenv("OBJECT_STORAGE_SYSTEM", default="file")
 
-# OBJECT_STORAGE_CONN_ID = os.getenv("OBJECT_STORAGE_CONN_ID", default=None)
 
-# OBJECT_STORAGE_PATH_NEWSLETTER = os.getenv(
-#     "OBJECT_STORAGE_PATH_NEWSLETTER", default="/include/newsletter/"
-# )
+OBJECT_STORAGE_SYSTEM = os.getenv("OBJECT_STORAGE_SYSTEM", default="file")
 
-# @asset(
-#     schedule=[selected_quotes]
-# )
-# def formatted_newsletter(context: dict) -> None:
-#     """
-#     Formats the newsletter. 
-#     """
-#     from airflow.sdk import ObjectStoragePath 
+OBJECT_STORAGE_CONN_ID = os.getenv("OBJECT_STORAGE_CONN_ID", default=None)
 
-#     object_storage_path = ObjectStoragePath(
-#         f"{OBJECT_STORAGE_SYSTEM}://{OBJECT_STORAGE_PATH_NEWSLETTER}",
-#         conn_id=OBJECT_STORAGE_CONN_ID",
-#     )
+OBJECT_STORAGE_PATH_NEWSLETTER = os.getenv(
+    "OBJECT_STORAGE_PATH_NEWSLETTER", default="/usr/local/airflow/include/newsletter/"
+)
 
-#     date = context["dag_run"].run_after.strftime("%Y-%m-%d")
+@asset(schedule=[selected_quotes])
+def formatted_newsletter(context: dict) -> None:
+    """
+    Formats the newsletter. 
+    """
+    from airflow.sdk import ObjectStoragePath 
 
-#     selected_quotes = context["ti"].xcom_pull(
-#         dag_id="selected_quotes",
-#         task_ids=["selected_quotes"],
-#         key="return_value",
-#         include_prior_dates=True,
-#     ) 
+    object_storage_path = ObjectStoragePath(
+        f"{OBJECT_STORAGE_SYSTEM}://{OBJECT_STORAGE_PATH_NEWSLETTER}",
+        conn_id=OBJECT_STORAGE_CONN_ID,
+    )
 
-#     newsletter_template_path = (
-#         object_storage_path / "newsletter_template.txt"
-#     )
+    date = context["dag_run"].run_after.strftime("%Y-%m-%d")
 
-#     newsletter_template = (
-#         newsletter_template_path.read_text()
-#     )
+    selected_quotes = context["ti"].xcom_pull(
+        dag_id="selected_quotes",
+        task_ids=["selected_quotes"],
+        key="return_value",
+        include_prior_dates=True,
+    ) 
+    newsletter_template_path = (
+        object_storage_path / "newsletter_template.txt"
+    )
 
-#     newsletter = newsletter_template.format(
-#         quote_text_1 = selected_quotes["short_q"]["q"],
-#         quote_author_1 = selected_quotes["short_q"]["a"],
-#         quote_text_2 = selected_quotes["median_q"]["q"],
-#         quote_author_2 = selected_quotes["median_q"]["a"],
-#         quote_text_3 = selected_quotes["long_q"]["q"],
-#         quote_author_3 = selected_quotes["long_q"]["a"],
-#         date = date,
-#     )
+    newsletter_template = (
+        newsletter_template_path.read_text()
+    )
 
-#     date_newsletter_path = (
-#         object_storage_path / f"{date}_newsletter.txt"
-#     )
-#     date_newsletter_path.write_text(newsletter)
+    selected_quotes = selected_quotes[-1]
+
+    newsletter = newsletter_template.format(
+        quote_text_1 = selected_quotes["short_quote"]["q"],
+        quote_author_1 = selected_quotes["short_quote"]["a"],
+        quote_text_2 = selected_quotes["median_quote"]["q"],
+        quote_author_2 = selected_quotes["median_quote"]["a"],
+        quote_text_3 = selected_quotes["long_quote"]["q"],
+        quote_author_3 = selected_quotes["long_quote"]["a"],
+        date = date,
+    )
+
+    date_newsletter_path = (
+        object_storage_path / f"{date}_newsletter.txt"
+    )
+    date_newsletter_path.write_text(newsletter)
