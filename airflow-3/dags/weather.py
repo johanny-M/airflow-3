@@ -23,13 +23,19 @@ OBJECT_STORAGE_PATH_USER_INFO = os.getenv(
 @dag(
     start_date=datetime(2025, 10, 30),
     schedule=[Asset("formatted_newsletter")],
+    default_args={   # Default_args contains arguments applied to all tasks in a dag. 
+        "retries": 1,   # Gives each task in this dag two retries if it fails. 
+        "retry_delay": duration(minutes=3),  # Instructs each task to wait 3 minutes between retries. 
+        },
 )
 def personalize_newsletter():
     # -------------------------------------------------------------
     # TASK 1: GET USER INFO
     # -------------------------------------------------------------
-    @task()
-    def get_user_info() -> list[dict]:
+    @task(
+        retries = 4
+        )
+    def _get_user_info() -> list[dict]:
         import json
         from airflow.sdk import ObjectStoragePath
 
@@ -64,8 +70,8 @@ def personalize_newsletter():
     # -------------------------------------------------------------
     # TASK 2: GET WEATHER INFO
     # -------------------------------------------------------------
-    @task()
-    def get_weather_info(users: list[dict]) -> list[dict]:
+    @task(max_active_tis_per_dag=1, retries=4)
+    def get_weather_info(user: dict) -> dict:
         import requests
 
         WEATHER_URL = (
@@ -74,21 +80,18 @@ def personalize_newsletter():
             "relative_humidity_2m,apparent_temperature"
         )
 
-        user_info_plus_weather = []
-        for user in users:
-            lat, long = _get_lat_long(user["location"])
-            r = requests.get(WEATHER_URL.format(lat=lat, long=long))
-            user["weather"] = r.json()
-            user_info_plus_weather.append(user)
+        lat, long = _get_lat_long(user["location"])
+        r = requests.get(WEATHER_URL.format(lat=lat, long=long))
+        user["weather"] = r.json()
 
-        return user_info_plus_weather
+        return user
 
-    users_with_weather = get_weather_info(users_info)
+    _get_weather_info = get_weather_info.expand(user=_get_user_info)
 
     # -------------------------------------------------------------
     # TASK 3: CREATE PERSONALIZED NEWSLETTER
     # -------------------------------------------------------------
-    @task(outlets=[Asset("personalized_newsletter")])
+    @task(outlets=[Asset("personalized_newsletter")], retries=4)
     def create_personalized_newsletter(user_info_plus_weather: list[dict], **context):
         from airflow.sdk import ObjectStoragePath
 
