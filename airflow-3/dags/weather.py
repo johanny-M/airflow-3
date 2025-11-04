@@ -1,5 +1,5 @@
 import os
-from pendulum import datetime
+from pendulum import datetime, duration
 from airflow.sdk import Asset, dag, task
 
 # ---------------------------------------------------------------------
@@ -52,7 +52,7 @@ def personalize_newsletter():
 
         return user_info
 
-    users_info = get_user_info()
+    users_info = _get_user_info()
 
     # -------------------------------------------------------------
     # SUPPORTING FUNCTION (not a task)
@@ -86,7 +86,7 @@ def personalize_newsletter():
 
         return user
 
-    _get_weather_info = get_weather_info.expand(user=_get_user_info)
+    _get_weather_info = get_weather_info.expand(user=users_info)
 
     # -------------------------------------------------------------
     # TASK 3: CREATE PERSONALIZED NEWSLETTER
@@ -130,7 +130,7 @@ def personalize_newsletter():
 
             personalized_newsletter_path.write_text(personalized_content)
 
-    create_personalized_newsletter(users_with_weather)
+    create_personalized_newsletter(_get_weather_info)
 
 
 personalize_newsletter()
@@ -143,7 +143,7 @@ from airflow.providers.standard.operators.empty import (EmptyOperator,)
 def dependency_syntax():
     @task
     def my_task_1():
-        pass 
+        print(10.0/0) # This will raise an exception.
 
     _my_task_1 = my_task_1()
 
